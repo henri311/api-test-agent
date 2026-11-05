@@ -1,0 +1,233 @@
+openapi: 3.0.0
+
+info:
+  title: HK Passenger API
+  version: 1.0.0
+  description: API for retrieving and adding Hong Kong passenger flow data.
+
+servers:
+  - url: http://localhost:8080
+
+paths:
+  /HKPassenger/v1/data/{year}/{month}/{date}:
+    get:
+      operationId: getPassengerDataByDate
+      summary: Get raw passenger flow data for a specific date or date range
+      parameters:
+        - name: year
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 2021
+            maximum: 2025
+          example: 2024
+
+        - name: month
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 12
+          example: 12
+
+        - name: date
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 31
+          example: 30
+
+        - name: num
+          in: query
+          required: false
+          description: Number of days to retrieve starting from the given date.
+          schema:
+            type: integer
+            minimum: 1
+          example: 5
+
+      responses:
+        "200":
+          description: Raw passenger data returned successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    Date:
+                      type: string
+                      example: "12/30/2024"
+                    Flow:
+                      type: string
+                      enum:
+                        - Arrival
+                        - Departure
+                      example: Arrival
+                    Local:
+                      type: integer
+                      example: 391739
+                    Mainland:
+                      type: integer
+                      example: 89865
+                    Others:
+                      type: integer
+                      example: 45696
+
+        "400":
+          description: Invalid year, month, date, or query string
+
+        "500":
+          description: Database error
+
+  /HKPassenger/v1/aggregate/{group}/{year}:
+    get:
+      operationId: getYearlyAggregateData
+      summary: Get yearly aggregated passenger traffic data
+      parameters:
+        - name: group
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - local
+              - mainland
+              - others
+              - all
+          example: local
+
+        - name: year
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 2021
+            maximum: 2025
+          example: 2024
+
+      responses:
+        "200":
+          description: Yearly aggregated data returned successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+
+        "400":
+          description: Invalid path
+
+        "500":
+          description: Database error
+
+  /HKPassenger/v1/aggregate/{group}/{year}/{month}:
+    get:
+      operationId: getMonthlyAggregateData
+      summary: Get monthly aggregated passenger traffic data
+      parameters:
+        - name: group
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - local
+              - mainland
+              - others
+              - all
+          example: all
+
+        - name: year
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 2021
+            maximum: 2025
+          example: 2024
+
+        - name: month
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 12
+          example: 8
+
+      responses:
+        "200":
+          description: Monthly aggregated data returned successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+
+        "400":
+          description: Invalid path
+
+        "500":
+          description: Database error
+
+  /HKPassenger/v1/data/:
+    post:
+      operationId: addPassengerData
+      summary: Add new passenger flow records
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    Flow:
+                      type: string
+                      enum:
+                        - Arrival
+                        - Departure
+                    Local:
+                      type: integer
+                    Mainland:
+                      type: integer
+                    Others:
+                      type: integer
+              example:
+                "4/1/2025":
+                  - Flow: Arrival
+                    Local: 247539
+                    Mainland: 65342
+                    Others: 30822
+                  - Flow: Departure
+                    Local: 266275
+                    Mainland: 70115
+                    Others: 32814
+
+      responses:
+        "200":
+          description: Records added or rejected with status messages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: object
+
+        "400":
+          description: Missing POST data
+
+        "500":
+          description: Database error

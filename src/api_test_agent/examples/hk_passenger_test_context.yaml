@@ -1,0 +1,74 @@
+# Run configuration for the HK Passenger API.
+#
+# This file contains only information the API specification cannot
+# provide: the target environment, credentials, load profiles, and the
+# failure thresholds for this run.
+#
+# Endpoints, parameters, examples, and schemas come from
+# hk_passenger_openapi.yaml. Test values are derived from those by the
+# planning agent and must not be duplicated here.
+
+run:
+  name: "hk-passenger-local-baseline"
+  environment: "local"
+  # Overrides the first server URL in the specification for this run.
+  base_url: "http://localhost:8080"
+  # Selects one of the profiles defined below.
+  load_profile: "baseline"
+
+auth:
+  # The HK Passenger API defines no security schemes.
+  # Credential values would be supplied here, resolved from the
+  # environment at execution time and never included in model prompts.
+  type: "none"
+  credentials: {}
+
+load_profiles:
+  # Steady-state load. Answers: does the API meet its thresholds at
+  # the load we expect?
+  baseline:
+    users: 10
+    ramp_up_seconds: 10
+    duration_seconds: 60
+
+  # Staged ramp beyond expected capacity. Answers: at what load does
+  # the API stop meeting its thresholds, and how does it fail?
+  #
+  # Only valid against local or explicitly authorised targets.
+  stress:
+    stages:
+      - duration_seconds: 60
+        target_users: 10
+      - duration_seconds: 60
+        target_users: 25
+      - duration_seconds: 60
+        target_users: 50
+      - duration_seconds: 60
+        target_users: 100
+    # Stop the run when failures pass this level; the system is
+    # already breaking, so further load would only add noise.
+    abort_on_error_rate_percent: 10
+
+thresholds:
+  # Applied unless overridden by a profile or an endpoint.
+  defaults:
+    latency:
+      target_ms: 500
+      percentile: 95
+    max_error_rate_percent: 1
+
+  # Per-endpoint overrides, keyed by operationId.
+  # A write is slower than a read, and an error during a write is worse.
+  per_endpoint:
+    addPassengerData:
+      latency:
+        target_ms: 800
+        percentile: 95
+      max_error_rate_percent: 0
+
+  # Per-profile overrides. A stress test is expected to produce
+  # failures; judging it by the baseline error tolerance would be
+  # misleading.
+  per_profile:
+    stress:
+      max_error_rate_percent: 10

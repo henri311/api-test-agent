@@ -1,0 +1,32 @@
+# Python generated files
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Build and test output
+build/
+dist/
+htmlcov/
+.coverage
+
+# Local secrets and configuration
+.env
+.env.*
+!.env.example
+credentials/
+
+# macOS metadata
+.DS_Store
+
+# Office temporary files
+~$*
+
+# Department guidance, drafts, and local working files
+/Documents/*
+!/Documents/project_plan_fyp26013.pdf
+/work/
+/project-site-mockup.html
+/temp.txt
