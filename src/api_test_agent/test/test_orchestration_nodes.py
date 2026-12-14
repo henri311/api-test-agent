@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from api_test_agent.orchestration.nodes import make_nodes
+from api_test_agent.orchestration.state import RunState
+
+
+PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+OPENAPI = PACKAGE_ROOT / "examples" / "hk_passenger_openapi.yaml"
+CONTEXT = PACKAGE_ROOT / "examples" / "hk_passenger_test_context.yaml"
+
+
+@pytest.fixture()
+def nodes(tmp_path: Path):
+    return make_nodes(trace_root=tmp_path)
+
+
+@pytest.fixture()
+def state() -> RunState:
+    return RunState(
+        run_id="run-1",
+        context_path=str(CONTEXT),
+        spec_path=str(OPENAPI),
+    )
+
+
+class TestNodeRegistry:
+    def test_all_ten_nodes_are_registered(self, nodes) -> None:
+        assert set(nodes) == {
+            "inspect_input",
+            "parse_openapi",
+            "extract_from_docs",
+            "build_context",
+            "plan_tests",
+            "generate_tests",
+            "execute_tests",
+            "collect_metrics",
+            "diagnose",
+            "build_report",
+        }
+
+    def test_every_node_is_callable(self, nodes) -> None:
+        assert all(callable(node) for node in nodes.values())
+
+
+class TestInspectInput:
+    def test_records_no_error_when_spec_path_is_present(
+        self, nodes, state
+    ) -> None:
+        nodes["inspect_input"](state)
+        assert state.errors == []
+
+    def test_records_no_error_when_docs_are_present(
+        self, nodes, state
+    ) -> None:
+        state.spec_path = None
+        state.docs_paths = ["docs/api.md"]
+        nodes["inspect_input"](state)
+        assert state.errors == []
+
+    def test_records_an_error_when_no_input_is_supplied(
+        self, nodes, state
+    ) -> None:
+        state.spec_path = None
+        state.docs_paths = []
+
+        nodes["inspect_input"](state)
+
+        assert len(state.errors) == 1
+        assert "No input supplied" in state.errors[0]
+        # Finding nothing is not a failure: the router terminates the run.
+        assert state.trace[-1].status == "completed"
+
+    def test_does_not_duplicate_the_no_input_error(
+        self, nodes, state
+    ) -> None:
+        state.spec_path = None
+
+        nodes["inspect_input"](state)
+        nodes["inspect_input"](state)
+
+        assert len(state.errors) == 1
+
+
+class TestParseOpenapi:
+    def test_builds_a_contract(self, nodes, state) -> None:
+        nodes["parse_openapi"](state)
+
+        assert state.contract is not None
+        assert len(state.contract.endpoints) == 4
+        assert state.completed_stages == ["parse_openapi"]
+
+    def test_missing_spec_path_is_recorded_as_failed(
+        self, nodes, state
+    ) -> None:
+        state.spec_path = None
+
+        with pytest.raises(ValueError, match="no OpenAPI specification path"):
+            nodes["parse_openapi"](state)
+
+        assert state.trace[-1].status == "failed"
+
+    def test_missing_spec_file_is_recorded_as_failed(
+        self, nodes, state
+    ) -> None:
+        state.spec_path = "/definitely/not/a/spec.yaml"
+
+        with pytest.raises(FileNotFoundError):
+            nodes["parse_openapi"](state)
+
+        assert state.trace[-1].status == "failed"
+
+
+class TestBuildContext:
+    def test_builds_the_test_context(self, nodes, state) -> None:
+        nodes["parse_openapi"](state)
+        nodes["build_context"](state)
+
+        assert state.test_context is not None
+        assert len(state.test_context.endpoints) == 4
+        assert state.test_context.warnings == []
+        assert state.completed_stages == ["parse_openapi", "build_context"]
+
+    def test_missing_contract_is_recorded_as_failed(
+        self, nodes, state
+    ) -> None:
+        with pytest.raises(RuntimeError, match="no API contract is available"):
+            nodes["build_context"](state)
+
+        assert state.trace[-1].status == "failed"
+        assert state.test_context is None
+
+
+class TestPlaceholders:
+    @pytest.mark.parametrize(
+        "stage",
+        [
+            "extract_from_docs",
+            "plan_tests",
+            "generate_tests",
+            "execute_tests",
+            "collect_metrics",
+            "diagnose",
+            "build_report",
+        ],
+    )
+    def test_placeholder_is_recorded_as_skipped(
+        self, nodes, state, stage: str
+    ) -> None:
+        nodes[stage](state)
+
+        record = state.trace[-1]
+        assert record.stage == stage
+        assert record.status == "skipped"
+        assert record.detail
+        assert stage in state.skipped_stages
+        assert stage not in state.completed_stages
+
+    @pytest.mark.parametrize(
+        "stage",
+        ["extract_from_docs", "plan_tests", "generate_tests"],
+    )
+    def test_placeholder_does_not_change_the_contract(
+        self, nodes, state, stage: str
+    ) -> None:
+        nodes["parse_openapi"](state)
+        before = state.contract.model_dump()
+
+        nodes[stage](state)
+
+        assert state.contract.model_dump() == before
+
+    def test_diagnose_does_not_choose_a_route(self, nodes, state) -> None:
+        nodes["diagnose"](state)
+        assert state.routing_decision is None
