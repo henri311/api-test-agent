@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from api_test_agent.context import TestContext
-from api_test_agent.models import APIContract
+from api_test_agent.models import APIContract, TestPlan
 
 
 StageStatus = Literal["completed", "skipped", "failed"]
@@ -61,7 +61,9 @@ class RunState(BaseModel):
     # populated progressively
     contract: APIContract | None = None
     test_context: TestContext | None = None
-    test_plan: dict | None = None
+    test_plan: TestPlan | None = None
+    generated_pytest: str | None = None
+    generated_jmx: str | None = None
     artefacts: list[dict] = Field(default_factory=list)
     execution: dict | None = None
     metrics: dict | None = None

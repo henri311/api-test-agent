@@ -3,11 +3,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from api_test_agent.context import build_test_context
+from api_test_agent.generation import (
+    generate_jmx,
+    generate_pytest,
+    plan_from_contract,
+)
 from api_test_agent.models import load_test_context
 from api_test_agent.parsers import load_contract
 
 from .state import RunState
-from .tracing import skipped, traced
+from .tracing import run_directory, skipped, traced
 
 
 TraceRoot = str | Path
@@ -32,6 +37,55 @@ def _require_contract(state: RunState):
         raise RuntimeError(message)
 
     return state.contract
+
+
+def _require_test_context(state: RunState):
+    if state.test_context is None:
+        raise RuntimeError(
+            "Cannot plan or generate tests: no test context is available"
+        )
+
+    return state.test_context
+
+
+def _require_test_plan(state: RunState):
+    if state.test_plan is None:
+        raise RuntimeError(
+            "Cannot generate tests: no test plan is available"
+        )
+
+    return state.test_plan
+
+
+def _write_artefacts(
+    state: RunState,
+    trace_root: TraceRoot,
+    pytest_source: str,
+    jmx_source: str,
+) -> None:
+    """Write generated artefacts and replace their previous run records."""
+
+    directory = run_directory(state.run_id, trace_root)
+    directory.mkdir(parents=True, exist_ok=True)
+
+    pytest_path = directory / "generated_tests.py"
+    jmx_path = directory / "generated_performance.jmx"
+    pytest_path.write_text(pytest_source, encoding="utf-8")
+    jmx_path.write_text(jmx_source, encoding="utf-8")
+
+    state.generated_pytest = str(pytest_path)
+    state.generated_jmx = str(jmx_path)
+
+    generated = {
+        "pytest": {"kind": "pytest", "path": str(pytest_path)},
+        "jmeter": {"kind": "jmeter", "path": str(jmx_path)},
+    }
+    other = [
+        artefact
+        for artefact in state.artefacts
+        if artefact.get("kind") not in {"pytest", "jmeter"}
+    ]
+    state.artefacts = [generated["pytest"], generated["jmeter"], *other]
 
 
 def make_nodes(
@@ -77,15 +131,35 @@ def make_nodes(
         return state
 
     @traced("plan_tests", trace_root)
-    def plan_tests(state: RunState):
-        return skipped("Test planning agent arrives in M7")
+    def plan_tests(state: RunState) -> RunState:
+        contract = _require_contract(state)
+        test_context = _require_test_context(state)
+        state.test_plan = plan_from_contract(contract, test_context)
+        return state
 
     @traced("generate_tests", trace_root)
-    def generate_tests(state: RunState):
-        return skipped(
-            "Template-based generation arrives in M6; agentic generation "
-            "in Semester 2"
+    def generate_tests(state: RunState) -> RunState:
+        contract = _require_contract(state)
+        test_context = _require_test_context(state)
+        test_plan = _require_test_plan(state)
+
+        pytest_source = generate_pytest(
+            test_plan,
+            test_context,
+            contract,
         )
+        jmx_source = generate_jmx(
+            test_plan,
+            test_context,
+            contract,
+        )
+        _write_artefacts(
+            state,
+            trace_root,
+            pytest_source,
+            jmx_source,
+        )
+        return state
 
     @traced("execute_tests", trace_root)
     def execute_tests(state: RunState):

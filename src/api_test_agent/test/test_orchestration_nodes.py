@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from api_test_agent.generation import plan_from_contract
 from api_test_agent.orchestration.nodes import make_nodes
 from api_test_agent.orchestration.state import RunState
 
@@ -134,13 +135,58 @@ class TestBuildContext:
         assert state.test_context is None
 
 
+class TestPlanningAndGeneration:
+    def test_plan_tests_creates_a_typed_plan(
+        self, nodes, state
+    ) -> None:
+        nodes["parse_openapi"](state)
+        nodes["build_context"](state)
+        nodes["plan_tests"](state)
+
+        assert state.test_plan is not None
+        assert state.test_plan == plan_from_contract(
+            state.contract,
+            state.test_context,
+        )
+        assert "plan_tests" in state.completed_stages
+
+    def test_plan_tests_requires_test_context(self, nodes, state) -> None:
+        nodes["parse_openapi"](state)
+
+        with pytest.raises(RuntimeError, match="no test context"):
+            nodes["plan_tests"](state)
+
+    def test_generate_tests_writes_both_artefacts(
+        self, nodes, state
+    ) -> None:
+        nodes["parse_openapi"](state)
+        nodes["build_context"](state)
+        nodes["plan_tests"](state)
+        nodes["generate_tests"](state)
+
+        assert state.generated_pytest is not None
+        assert state.generated_jmx is not None
+        assert Path(state.generated_pytest).exists()
+        assert Path(state.generated_jmx).exists()
+        assert {item["kind"] for item in state.artefacts} == {
+            "pytest",
+            "jmeter",
+        }
+        assert "generate_tests" in state.completed_stages
+
+    def test_generate_tests_requires_a_plan(self, nodes, state) -> None:
+        nodes["parse_openapi"](state)
+        nodes["build_context"](state)
+
+        with pytest.raises(RuntimeError, match="no test plan"):
+            nodes["generate_tests"](state)
+
+
 class TestPlaceholders:
     @pytest.mark.parametrize(
         "stage",
         [
             "extract_from_docs",
-            "plan_tests",
-            "generate_tests",
             "execute_tests",
             "collect_metrics",
             "diagnose",
@@ -161,7 +207,7 @@ class TestPlaceholders:
 
     @pytest.mark.parametrize(
         "stage",
-        ["extract_from_docs", "plan_tests", "generate_tests"],
+        ["extract_from_docs"],
     )
     def test_placeholder_does_not_change_the_contract(
         self, nodes, state, stage: str
