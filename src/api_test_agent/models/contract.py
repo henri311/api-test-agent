@@ -52,6 +52,7 @@ class APIContract(BaseModel):
     @model_validator(mode="after")
     def validate_endpoint_invariants(self) -> Self:
         seen: set[str] = set()
+        scheme_names = {scheme.name for scheme in self.security_schemes}
 
         for endpoint in self.endpoints:
             if endpoint.endpoint_id in seen:
@@ -74,5 +75,18 @@ class APIContract(BaseModel):
                     f"Endpoint {endpoint.endpoint_id!r} has undeclared "
                     f"path parameter(s): {names}"
                 )
+
+            for requirement in endpoint.security.requirements:
+                unknown = {
+                    scheme.name
+                    for scheme in requirement.schemes
+                    if scheme.name not in scheme_names
+                }
+                if unknown:
+                    names = ", ".join(sorted(unknown))
+                    raise ValueError(
+                        f"Endpoint {endpoint.endpoint_id!r} references "
+                        f"unknown security scheme(s): {names}"
+                    )
 
         return self

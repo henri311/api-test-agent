@@ -103,12 +103,14 @@ def _validate_auth(contract: APIContract, auth: AuthConfig, warnings: list[str],
     ]
 
     if unconfigured:
-        # The contract model flattens OpenAPI's security alternatives,
-        # so an OR cannot be distinguished from an AND here.
+        # The context still selects one auth type for the whole run. Keep
+        # the warning explicit so a caller is not surprised by which
+        # matching scheme is used.
         warnings.append(
             f"Credentials supplied for {configured} but not for "
             f"{unconfigured}; OpenAPI treats these schemes as "
-            "alternatives, so only configured schemes will be used"
+            "alternatives, but this run context has one selected auth "
+            "type and will use configured schemes only"
         )
 
 

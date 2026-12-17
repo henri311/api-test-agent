@@ -92,9 +92,10 @@ class TestContextFile(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         hide_input_in_errors=True,
-        # This is a domain model, not a pytest test class.
-        __test__=False,
     )
+
+    # This is a domain model, not a pytest test class.
+    __test__ = False
 
     run: RunSettings
     auth: AuthConfig

@@ -362,18 +362,33 @@ def extract_security_for_operation(
     global_security: list[dict[str, Any]],
     security_schemes: dict[str, Any],
 ) -> dict[str, Any]:
-    """Extract security using the existing flat artifact representation."""
-    security_requirements = operation.get("security", global_security or [])
+    """Preserve OpenAPI security groups.
+
+    Each OpenAPI requirement object is one group of schemes that must all
+    be supplied (AND). Multiple objects in the array are alternatives (OR).
+    """
+    if "security" in operation:
+        security_requirements = operation["security"]
+    else:
+        security_requirements = global_security or []
+
+    if not isinstance(security_requirements, list):
+        security_requirements = []
+
     normalized = []
 
     for requirement in security_requirements:
         if not isinstance(requirement, dict):
             continue
 
+        group = []
         for scheme_name, scopes in requirement.items():
+            if not isinstance(scheme_name, str):
+                continue
+
             scheme = security_schemes.get(scheme_name, {})
 
-            normalized.append(
+            group.append(
                 {
                     "scheme_name": scheme_name,
                     "type": scheme.get("type"),
@@ -386,6 +401,9 @@ def extract_security_for_operation(
                     "scopes": scopes or [],
                 }
             )
+
+        if group:
+            normalized.append({"schemes": group})
 
     return {
         "auth_required": len(normalized) > 0,

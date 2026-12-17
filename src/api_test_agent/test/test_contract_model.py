@@ -11,10 +11,13 @@ from pydantic import ValidationError
 from api_test_agent.models import (
     APIContract,
     EndpointCard,
+    EndpointSecurity,
     HTTPMethod,
     NFRProfile,
     ParameterLocation,
     SchemaSpec,
+    SchemeRequirement,
+    SecurityRequirement,
 )
 from api_test_agent.parsers import from_normalized_dict, load_contract
 from api_test_agent.parsers.openapi import (
@@ -329,3 +332,76 @@ def test_ambiguous_content_selection_is_rejected() -> None:
         match="Multiple content types",
     ):
         from_normalized_dict(data)
+
+
+def test_openapi_security_groups_preserve_or_and(contract: APIContract) -> None:
+    data = contract.model_dump()
+    data["security_schemes"] = [
+        {
+            "name": "apiKey",
+            "type": "api_key",
+            "location": "header",
+            "parameter_name": "X-API-Key",
+        },
+        {
+            "name": "bearer",
+            "type": "http_bearer",
+        },
+    ]
+    data["endpoints"][0]["security"] = {
+        "required": True,
+        "requirements": [
+            {
+                "schemes": [
+                    {"name": "apiKey", "scopes": []},
+                    {"name": "bearer", "scopes": ["read"]},
+                ]
+            }
+        ],
+    }
+
+    parsed = APIContract.model_validate(data)
+    security = parsed.endpoints[0].security
+
+    assert security.required is True
+    assert len(security.requirements) == 1
+    assert [scheme.name for scheme in security.requirements[0].schemes] == [
+        "apiKey",
+        "bearer",
+    ]
+
+
+def test_required_endpoint_security_requires_a_requirement_group() -> None:
+    with pytest.raises(ValidationError, match="needs at least one"):
+        EndpointSecurity(required=True, requirements=[])
+
+
+def test_optional_endpoint_security_rejects_requirement_groups() -> None:
+    with pytest.raises(ValidationError, match="cannot contain"):
+        EndpointSecurity(
+            required=False,
+            requirements=[
+                SecurityRequirement(
+                    schemes=[SchemeRequirement(name="apiKey")]
+                )
+            ],
+        )
+
+
+def test_unknown_security_scheme_reference_is_rejected(
+    contract: APIContract,
+) -> None:
+    data = contract.model_dump()
+    data["endpoints"][0]["security"] = {
+        "required": True,
+        "requirements": [
+            {
+                "schemes": [
+                    {"name": "missingScheme", "scopes": []},
+                ]
+            }
+        ],
+    }
+
+    with pytest.raises(ValidationError, match="unknown security scheme"):
+        APIContract.model_validate(data)

@@ -15,6 +15,7 @@ from api_test_agent.models import (
     RequestBody,
     Response,
     SchemaSpec,
+    SchemeRequirement,
     SecurityRequirement,
     SourceRef,
 )
@@ -121,47 +122,66 @@ def _response(item: dict[str, Any]) -> Response:
 
 def _security(item: dict[str, Any]) -> EndpointSecurity:
     requirements: list[SecurityRequirement] = []
+    raw_requirements = item.get("requirements", [])
+    if not isinstance(raw_requirements, list):
+        raise ValueError("security requirements must be a list")
 
-    for requirement in item.get("requirements", []):
-        # The supplied OpenAPI normalizer emits scheme_name.
-        # Its separate name field is the API-key parameter name, not
-        # the security-scheme identifier.
-        if "scheme_name" in requirement:
-            requirements.append(
-                SecurityRequirement(
-                    name=requirement["scheme_name"],
-                    scopes=requirement.get("scopes") or [],
+    for requirement in raw_requirements:
+        if not isinstance(requirement, dict):
+            continue
+
+        group = requirement.get("schemes")
+
+        # New normalized artifacts store one OpenAPI requirement object as
+        # a group. Accept a legacy flat item as a one-scheme group for old
+        # artifacts and existing callers.
+        if group is None:
+            if "scheme_name" in requirement:
+                group = [requirement]
+            elif isinstance(requirement.get("name"), str):
+                group = [
+                    {
+                        "scheme_name": requirement["name"],
+                        "scopes": requirement.get("scopes") or [],
+                    }
+                ]
+            else:
+                # Fallback for an OpenAPI-style mapping passed directly.
+                group = [
+                    {"scheme_name": name, "scopes": scopes or []}
+                    for name, scopes in requirement.items()
+                ]
+
+        if not isinstance(group, list):
+            raise ValueError("a security requirement group must be a list")
+
+        schemes: list[SchemeRequirement] = []
+        for scheme in group:
+            if not isinstance(scheme, dict):
+                continue
+
+            scheme_name = scheme.get("scheme_name", scheme.get("name"))
+            if not isinstance(scheme_name, str) or not scheme_name:
+                continue
+
+            schemes.append(
+                SchemeRequirement(
+                    name=scheme_name,
+                    scopes=scheme.get("scopes") or [],
                 )
             )
-            continue
 
-        # Preserve support for model-style named references.
-        if isinstance(requirement.get("name"), str):
-            requirements.append(
-                SecurityRequirement.model_validate(requirement)
-            )
-            continue
+        if schemes:
+            requirements.append(SecurityRequirement(schemes=schemes))
 
-        # Preserve support for OpenAPI requirement objects.
-        if not requirement:
-            if item["auth_required"]:
-                raise ValueError(
-                    "Anonymous security requirement conflicts with "
-                    "auth_required=True"
-                )
-            continue
-
-        if len(requirement) != 1:
-            raise ValueError(
-                "A security requirement combining multiple schemes cannot "
-                "be represented losslessly by the requested flat model"
-            )
-
-        name, scopes = next(iter(requirement.items()))
-        requirements.append(SecurityRequirement(name=name, scopes=scopes))
+    required = item["auth_required"]
+    if required and not requirements:
+        raise ValueError(
+            "auth_required=True needs at least one security requirement"
+        )
 
     return EndpointSecurity(
-        required=item["auth_required"],
+        required=required,
         requirements=requirements,
     )
 
