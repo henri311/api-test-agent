@@ -59,6 +59,9 @@ def record_stage(
     started_at: datetime,
     detail: str | None,
     trace_root: str | Path = "runs",
+    model_calls: int = 0,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
 ) -> StageRecord:
     """Append one finished-stage record to the state and its JSONL export."""
 
@@ -76,6 +79,9 @@ def record_stage(
         duration_ms=(finished_at - started_at).total_seconds() * 1000,
         detail=detail,
         entered_via=entered_via,
+        model_calls=model_calls,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
     )
 
     state.trace.append(record)
@@ -127,6 +133,9 @@ def traced(
                     started_at,
                     outcome.detail,
                     trace_root,
+                    model_calls=outcome.model_calls,
+                    input_tokens=outcome.input_tokens,
+                    output_tokens=outcome.output_tokens,
                 )
                 return state if isinstance(result, StageOutcome) else result
 
@@ -155,6 +164,9 @@ def traced(
                 started_at,
                 outcome.detail,
                 trace_root,
+                model_calls=outcome.model_calls,
+                input_tokens=outcome.input_tokens,
+                output_tokens=outcome.output_tokens,
             )
             return state if isinstance(result, StageOutcome) else result
 
@@ -166,15 +178,28 @@ def traced(
 class StageOutcome:
     """Marker returned by a node that finished without doing real work."""
 
-    __slots__ = ("detail", "status")
+    __slots__ = (
+        "detail",
+        "status",
+        "model_calls",
+        "input_tokens",
+        "output_tokens",
+    )
 
     def __init__(
         self,
         status: StageStatus = "completed",
         detail: str | None = None,
+        *,
+        model_calls: int = 0,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
     ) -> None:
         self.status = status
         self.detail = detail
+        self.model_calls = model_calls
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
 
 
 def skipped(detail: str) -> StageOutcome:

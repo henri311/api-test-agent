@@ -109,24 +109,31 @@ class PlannedTest(BaseModel):
 
     # Values to send, keyed by parameter location ("path", "query",
     # "header", "cookie") plus "body" for a request payload.
-    inputs: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    inputs: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description=(
+            "Two-level request inputs. The outer keys must be parameter "
+            "locations: 'path', 'query', 'header', or 'cookie', plus "
+            "'body' for a JSON request payload. Each value is an object "
+            "mapping parameter names to their values. Never place "
+            "parameter names directly at the outer level."
+        ),
+    )
 
     assertions: list[Assertion] = Field(default_factory=list)
 
-    # True when the endpoint declares security and this case expects the
-    # request to carry valid credentials. The plan records the requirement,
-    # never the credential value: credential resolution happens in the
-    # generated artefact, at execution time.
+    # True when this case expects valid credentials. The plan records
+    # scheme names and groups, never credential values.
     requires_auth: bool = False
 
-    # The security requirement selected for this case. Each entry is one
-    # alternative; schemes inside an entry are required together (AND).
-    # Empty for public cases and for deliberate missing-credential tests.
+    # The security requirement selected for this case. A single entry is
+    # one OpenAPI-shaped group: schemes inside it are required together
+    # (AND). Multiple entries are alternatives (OR). Empty means public.
     security: list[SecurityRequirement] = Field(default_factory=list)
 
     @property
     def selected_security(self) -> SecurityRequirement | None:
-        """Return the one requirement group an M6 case uses, if any."""
+        """Return the sole requirement group, when there is exactly one."""
 
         if not self.security:
             return None
@@ -136,7 +143,7 @@ class PlannedTest(BaseModel):
 
     @property
     def selected_scheme(self) -> str | None:
-        """Return the single scheme name selected by this case, if any."""
+        """Return the sole scheme name, when one is unambiguous."""
 
         requirement = self.selected_security
         if requirement is None or len(requirement.schemes) != 1:
@@ -145,10 +152,10 @@ class PlannedTest(BaseModel):
 
     @model_validator(mode="after")
     def validate_auth_shape(self) -> PlannedTest:
-        if self.requires_auth and self.selected_scheme is None:
+        if self.requires_auth and not self.security:
             raise ValueError(
                 "requires_auth=True needs one selected security requirement "
-                "containing exactly one scheme for M6"
+                "containing at least one scheme"
             )
 
         if not self.requires_auth and self.security:
@@ -184,3 +191,9 @@ class TestPlan(BaseModel):
 
     def by_category(self, category: TestCategory) -> list[PlannedTest]:
         return [test for test in self.tests if test.category is category]
+
+    def by_category_counts(self) -> dict[TestCategory, int]:
+        return {
+            category: len(self.by_category(category))
+            for category in TestCategory
+        }

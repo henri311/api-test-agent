@@ -76,3 +76,14 @@ class EndpointSecurity(BaseModel):
         return len(self.requirements[0].schemes) == 1
 
     supports_m6_auth = supports_template_auth
+
+    def supports_llm_auth(self) -> bool:
+        """Return whether the planner can represent every auth alternative."""
+
+        if not self.required:
+            return True
+
+        return bool(self.requirements) and all(
+            requirement.schemes
+            for requirement in self.requirements
+        )

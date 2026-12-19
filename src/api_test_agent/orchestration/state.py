@@ -62,6 +62,7 @@ class RunState(BaseModel):
     contract: APIContract | None = None
     test_context: TestContext | None = None
     test_plan: TestPlan | None = None
+    planner_strategy: str = "template"
     generated_pytest: str | None = None
     generated_jmx: str | None = None
     artefacts: list[dict] = Field(default_factory=list)

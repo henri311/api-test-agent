@@ -10,6 +10,7 @@ from api_test_agent.generation import (
 )
 from api_test_agent.models import load_test_context
 from api_test_agent.parsers import load_contract
+from api_test_agent.planner import plan_from_agent
 
 from .state import RunState
 from .tracing import run_directory, skipped, traced
@@ -134,7 +135,15 @@ def make_nodes(
     def plan_tests(state: RunState) -> RunState:
         contract = _require_contract(state)
         test_context = _require_test_context(state)
-        state.test_plan = plan_from_contract(contract, test_context)
+
+        if state.planner_strategy == "llm":
+            plan, usage, model = plan_from_agent(
+                contract,
+                test_context,
+            )
+            state.test_plan = plan
+        else:
+            state.test_plan = plan_from_contract(contract, test_context)
         return state
 
     @traced("generate_tests", trace_root)

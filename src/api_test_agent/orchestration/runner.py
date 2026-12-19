@@ -20,6 +20,7 @@ def run_graph(
     spec_path: str | Path | None = None,
     docs_paths: list[str] | None = None,
     run_root: str | Path = "runs",
+    planner: str = "template",
 ) -> RunState:
     """Start a run, or resume an existing one with the same ``run_id``.
 
@@ -27,6 +28,12 @@ def run_graph(
     resumed with ``None``, so LangGraph continues from its last checkpoint
     instead of re-executing completed nodes.
     """
+
+    if planner not in {"template", "llm"}:
+        raise ValueError(
+            f"Unknown planner strategy {planner!r}; "
+            "use 'template' or 'llm'"
+        )
 
     directory = run_directory(run_id, run_root)
     directory.mkdir(parents=True, exist_ok=True)
@@ -48,6 +55,7 @@ def run_graph(
                 context_path=str(context_path),
                 spec_path=None if spec_path is None else str(spec_path),
                 docs_paths=list(docs_paths or []),
+                planner_strategy=planner,
             )
             result = app.invoke(initial, config)
 
