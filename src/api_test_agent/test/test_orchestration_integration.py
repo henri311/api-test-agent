@@ -7,6 +7,12 @@ from uuid import uuid4
 import pytest
 from langgraph.checkpoint.sqlite import SqliteSaver
 
+from api_test_agent.execution import (
+    Engine,
+    ExecutionGateway,
+    ExecutionResult,
+    ExecutionStatus,
+)
 from api_test_agent.orchestration import (
     RunState,
     build_graph,
@@ -128,6 +134,37 @@ class TestFullRun:
         assert [r["stage"] for r in records] == [
             record.stage for record in state.trace
         ]
+
+    def test_execute_tests_with_fake_gateway(self, tmp_path: Path) -> None:
+        class FakeRunner:
+            def run(self, **kwargs):
+                from datetime import UTC, datetime
+
+                now = datetime.now(UTC)
+                return ExecutionResult(
+                    run_id=kwargs["run_id"],
+                    engine=kwargs["engine"],
+                    status=ExecutionStatus.COMPLETED,
+                    exit_code=0,
+                    started_at=now,
+                    finished_at=now,
+                    duration_ms=1,
+                )
+
+        state = run_graph(
+            _run_id(),
+            context_path=CONTEXT,
+            spec_path=OPENAPI,
+            run_root=tmp_path,
+            execution_gateway=ExecutionGateway(FakeRunner()),
+        )
+
+        assert "execute_tests" in state.completed_stages
+        assert state.execution is not None
+        assert {result.engine for result in state.execution.results} == {
+            Engine.PYTEST,
+            Engine.JMETER,
+        }
 
     def test_no_model_calls_or_tokens_are_recorded_yet(
         self, tmp_path: Path

@@ -4,6 +4,8 @@ from pathlib import Path
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
+from api_test_agent.execution import ExecutionGateway
+
 from .graph import build_graph
 from .state import RunState
 from .tracing import checkpoint_path, run_directory
@@ -21,6 +23,7 @@ def run_graph(
     docs_paths: list[str] | None = None,
     run_root: str | Path = "runs",
     planner: str = "template",
+    execution_gateway: ExecutionGateway | None = None,
 ) -> RunState:
     """Start a run, or resume an existing one with the same ``run_id``.
 
@@ -41,7 +44,11 @@ def run_graph(
     with SqliteSaver.from_conn_string(
         str(checkpoint_path(run_id, run_root))
     ) as saver:
-        app = build_graph(saver, trace_root=run_root)
+        app = build_graph(
+            saver,
+            trace_root=run_root,
+            execution_gateway=execution_gateway,
+        )
         config = _config(run_id)
 
         existing = app.get_state(config)

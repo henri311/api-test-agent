@@ -3,6 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from api_test_agent.context import build_test_context
+from api_test_agent.execution import (
+    ExecutionBatch,
+    ExecutionGateway,
+)
 from api_test_agent.generation import (
     generate_jmx,
     generate_pytest,
@@ -58,6 +62,15 @@ def _require_test_plan(state: RunState):
     return state.test_plan
 
 
+def _require_generated_artefacts(state: RunState) -> tuple[str, str]:
+    if not state.generated_pytest or not state.generated_jmx:
+        raise RuntimeError(
+            "Cannot execute tests: generated pytest and JMeter artefacts "
+            "are not available"
+        )
+    return state.generated_pytest, state.generated_jmx
+
+
 def _write_artefacts(
     state: RunState,
     trace_root: TraceRoot,
@@ -91,6 +104,7 @@ def _write_artefacts(
 
 def make_nodes(
     trace_root: TraceRoot = "runs",
+    execution_gateway: ExecutionGateway | None = None,
 ) -> dict[str, object]:
     """Build the ten node callables bound to a trace directory."""
 
@@ -171,8 +185,63 @@ def make_nodes(
         return state
 
     @traced("execute_tests", trace_root)
-    def execute_tests(state: RunState):
-        return skipped("Sandboxed execution arrives in M8")
+    def execute_tests(state: RunState) -> RunState:
+        if execution_gateway is None:
+            return skipped(
+                "Docker sandbox execution is not configured; inject an "
+                "ExecutionGateway to enable M8 execution"
+            )
+
+        pytest_path, jmx_path = _require_generated_artefacts(state)
+        output_dir = run_directory(state.run_id, trace_root) / "execution"
+        base_url = (
+            state.test_context.base_url
+            if state.test_context is not None
+            else None
+        )
+
+        results = [
+            execution_gateway.run_pytest(
+                run_id=state.run_id,
+                artefact_path=pytest_path,
+                output_dir=output_dir,
+                base_url=base_url,
+            )
+        ]
+        if state.test_plan is not None and any(
+            test.category.value == "performance"
+            for test in state.test_plan.tests
+        ):
+            profile = (
+                state.test_context.load_profile
+                if state.test_context is not None
+                else None
+            )
+            planned_duration_seconds = None
+            if profile is not None:
+                if profile.stages:
+                    planned_duration_seconds = sum(
+                        stage.duration_seconds
+                        for stage in profile.stages
+                    )
+                elif profile.duration_seconds is not None:
+                    planned_duration_seconds = profile.duration_seconds
+
+            results.append(
+                execution_gateway.run_jmeter(
+                    run_id=state.run_id,
+                    artefact_path=jmx_path,
+                    output_dir=output_dir,
+                    planned_duration_seconds=planned_duration_seconds,
+                    base_url=base_url,
+                )
+            )
+
+        state.execution = ExecutionBatch(
+            run_id=state.run_id,
+            results=results,
+        )
+        return state
 
     @traced("collect_metrics", trace_root)
     def collect_metrics(state: RunState):

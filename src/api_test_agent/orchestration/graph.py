@@ -5,6 +5,8 @@ from pathlib import Path
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 
+from api_test_agent.execution import ExecutionGateway
+
 from .nodes import make_nodes
 from .routing import route_diagnosis, route_input
 from .state import RunState
@@ -13,6 +15,7 @@ from .state import RunState
 def build_graph(
     checkpointer: BaseCheckpointSaver,
     trace_root: str | Path = "runs",
+    execution_gateway: ExecutionGateway | None = None,
 ):
     """Compile the orchestration graph.
 
@@ -20,7 +23,7 @@ def build_graph(
     functions rather than nodes.
     """
 
-    nodes = make_nodes(trace_root)
+    nodes = make_nodes(trace_root, execution_gateway=execution_gateway)
 
     builder = StateGraph(RunState)
 

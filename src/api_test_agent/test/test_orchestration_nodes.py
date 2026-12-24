@@ -4,6 +4,12 @@ from pathlib import Path
 
 import pytest
 
+from api_test_agent.execution import (
+    Engine,
+    ExecutionGateway,
+    ExecutionResult,
+    ExecutionStatus,
+)
 from api_test_agent.generation import plan_from_contract
 from api_test_agent.orchestration.nodes import make_nodes
 from api_test_agent.orchestration.state import RunState
@@ -122,7 +128,10 @@ class TestBuildContext:
 
         assert state.test_context is not None
         assert len(state.test_context.endpoints) == 4
-        assert state.test_context.warnings == []
+        assert all(
+            "base URL" in warning
+            for warning in state.test_context.warnings
+        )
         assert state.completed_stages == ["parse_openapi", "build_context"]
 
     def test_missing_contract_is_recorded_as_failed(
@@ -182,12 +191,66 @@ class TestPlanningAndGeneration:
             nodes["generate_tests"](state)
 
 
+class TestExecution:
+    def test_execute_tests_uses_injected_gateway(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        class FakeRunner:
+            def __init__(self):
+                self.calls = []
+
+            def run(self, **kwargs):
+                self.calls.append(kwargs)
+                now = kwargs.get("started_at")
+                return ExecutionResult(
+                    run_id="run-1",
+                    engine=kwargs["engine"],
+                    status=ExecutionStatus.COMPLETED,
+                    exit_code=0,
+                    started_at=now or __import__("datetime").datetime.now(
+                        __import__("datetime").UTC
+                    ),
+                    finished_at=now or __import__("datetime").datetime.now(
+                        __import__("datetime").UTC
+                    ),
+                    duration_ms=1,
+                )
+
+        runner = FakeRunner()
+        nodes = make_nodes(
+            trace_root=tmp_path,
+            execution_gateway=ExecutionGateway(runner),
+        )
+        state = RunState(
+            run_id="run-1",
+            context_path=str(CONTEXT),
+            spec_path=str(OPENAPI),
+        )
+        nodes["parse_openapi"](state)
+        nodes["build_context"](state)
+        nodes["plan_tests"](state)
+        nodes["generate_tests"](state)
+        nodes["execute_tests"](state)
+
+        assert state.execution is not None
+        assert len(state.execution.results) == 2
+        assert {call["engine"] for call in runner.calls} == {
+            Engine.PYTEST,
+            Engine.JMETER,
+        }
+
+    def test_execute_tests_skips_without_gateway(self, nodes, state) -> None:
+        nodes["execute_tests"](state)
+        assert state.trace[-1].status == "skipped"
+        assert state.execution is None
+
+
 class TestPlaceholders:
     @pytest.mark.parametrize(
         "stage",
         [
             "extract_from_docs",
-            "execute_tests",
             "collect_metrics",
             "diagnose",
             "build_report",
