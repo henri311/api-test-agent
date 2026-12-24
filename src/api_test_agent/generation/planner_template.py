@@ -21,6 +21,7 @@ from api_test_agent.context import TestContext
 from api_test_agent.models import (
     EndpointCard,
     Parameter,
+    ParameterLocation,
     SecurityRequirement,
     TestCategory,
 )
@@ -273,6 +274,12 @@ def _negative_tests(endpoint: EndpointCard) -> list[PlannedTest]:
 
     for parameter in endpoint.parameters:
         if not parameter.required:
+            continue
+
+        # Omitting a path parameter changes the route itself. There is no
+        # request to the same endpoint that can meaningfully omit one path
+        # segment while keeping the declared template intact.
+        if parameter.location is ParameterLocation.PATH:
             continue
 
         inputs = _copy_inputs(base)

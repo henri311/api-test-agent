@@ -16,6 +16,9 @@ from api_test_agent.generation.jmeter_generator import (
     _path_for,
     _path_with_query,
 )
+from api_test_agent.generation.pytest_generator import (
+    _path_for as _pytest_path_for,
+)
 from api_test_agent.models import (
     AuthConfig,
     AuthScheme,
@@ -101,6 +104,17 @@ def test_public_plan_has_no_negative_auth_case(plan) -> None:
     ]
 
     assert missing == []
+
+
+def test_planner_omits_missing_path_parameter_cases(plan) -> None:
+    path_missing = [
+        test
+        for test in plan.tests
+        if test.endpoint_id == "getPassengerDataByDate"
+        and test.test_id.endswith("_missing")
+    ]
+
+    assert path_missing == []
 
 
 def test_planner_marks_single_scheme_auth_cases() -> None:
@@ -194,6 +208,18 @@ def test_pytest_contains_json_body_and_status_assertion(
     assert "json={" in generated
     assert "assert response.status_code == 200" in generated
     assert "API_TEST_CREDENTIALS" not in generated
+
+
+def test_pytest_path_generation_rejects_unresolved_parameters(
+    contract,
+) -> None:
+    endpoint = _endpoint(contract, "getPassengerDataByDate")
+
+    with pytest.raises(ValueError, match="Unresolved path parameter"):
+        _pytest_path_for(
+            endpoint,
+            {"path": {"year": 2024, "month": 12}},
+        )
 
 
 def test_pytest_keeps_credentials_out_of_generated_source(

@@ -46,6 +46,12 @@ def _path_for(endpoint: EndpointCard, inputs: dict[str, Any]) -> str:
     for name, value in (inputs.get("path") or {}).items():
         path = path.replace("{" + name + "}", str(value))
 
+    if "{" in path or "}" in path:
+        raise ValueError(
+            f"Unresolved path parameter in {endpoint.path!r}; "
+            "all declared path parameters need values"
+        )
+
     return path
 
 
