@@ -11,6 +11,7 @@ build/
 dist/
 htmlcov/
 .coverage
+/runs/
 
 # Local secrets and configuration
 .env
