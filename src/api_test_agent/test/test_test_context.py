@@ -52,7 +52,7 @@ def test_example_context_file_loads() -> None:
     context = load_test_context(CONTEXT)
 
     assert context.run.load_profile == "baseline"
-    assert context.run.base_url.host == "localhost"
+    assert context.run.base_url.host == "node-dev"
     assert set(context.load_profiles) == {"baseline", "stress"}
     assert context.auth.type is AuthType.NONE
 

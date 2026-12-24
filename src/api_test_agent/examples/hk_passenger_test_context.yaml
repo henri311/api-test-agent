@@ -12,7 +12,7 @@ run:
   name: "hk-passenger-local-baseline"
   environment: "local"
   # Overrides the first server URL in the specification for this run.
-  base_url: "http://localhost:8080"
+  base_url: "http://node-dev:8080"
   # Selects one of the profiles defined below.
   load_profile: "baseline"
 

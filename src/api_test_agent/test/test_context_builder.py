@@ -110,7 +110,10 @@ def test_every_contract_endpoint_is_resolved(built: BuiltContext) -> None:
     assert len(built.endpoints) == 4
     assert built.contract_title == "HK Passenger API"
     assert built.load_profile_name == "baseline"
-    assert built.warnings == []
+    assert all(
+        "base URL" in warning
+        for warning in built.warnings
+    )
 
 
 def test_example_resolves_expected_thresholds(built: BuiltContext) -> None:
@@ -392,7 +395,10 @@ def test_matching_base_url_does_not_warn(
 ) -> None:
     """HttpUrl adds a trailing slash; comparison must ignore it."""
 
-    result = build_test_context(contract, context_file)
+    result = build_test_context(
+        contract,
+        _context_with(context_file, base_url="http://localhost:8080"),
+    )
 
     assert not any(
         "base URL" in warning for warning in result.warnings
@@ -441,7 +447,11 @@ def test_staged_profile_on_localhost_is_allowed(
 ) -> None:
     result = build_test_context(
         contract,
-        _context_with(context_file, profile="stress"),
+        _context_with(
+            context_file,
+            profile="stress",
+            base_url="http://localhost:8080",
+        ),
     )
 
     assert result.load_profile_name == "stress"
