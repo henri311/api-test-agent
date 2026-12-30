@@ -205,7 +205,13 @@ def test_docker_runner_builds_restricted_pytest_command(
     assert str(artefact.resolve()) in " ".join(command)
     assert "python" in command
     assert "pytest" in command
+    assert "--junitxml=/output/pytest_results.xml" in command
     assert "BASE_URL=http://localhost:8080" in command
+    assert command.index("--rm") < command.index(
+        "api-test-agent-sandbox:latest"
+    )
+    assert result.result_path is not None
+    assert result.result_path.endswith("pytest_results.xml")
 
 
 def test_docker_runner_builds_jmeter_command(
@@ -239,3 +245,6 @@ def test_docker_runner_builds_jmeter_command(
     assert "jmeter" in captured[0]
     assert "/output/jmeter_results.jtl" in captured[0]
     assert "/output/jmeter.log" in captured[0]
+    assert captured[0].index("--rm") < captured[0].index(
+        "api-test-agent-sandbox:latest"
+    )

@@ -58,16 +58,16 @@ class DockerSandboxRunner:
 
         if engine is Engine.PYTEST:
             command = self._pytest_command(artefact)
-            result_path = output_path / "pytest_results.txt"
+            result_path = output_path / "pytest_results.xml"
         elif engine is Engine.JMETER:
             command = self._jmeter_command(artefact)
             result_path = output_path / "jmeter_results.jtl"
         else:
             raise ValueError(f"Unsupported execution engine: {engine!r}")
 
-        # Insert the sandbox policy and bind mounts between "docker run"
-        # and the image name. The engine command itself is fixed here.
-        command[3:3] = [
+        # Insert the sandbox policy and bind mounts before the image name.
+        # The engine command itself is fixed here.
+        command[2:2] = [
             "--rm",
             "--network",
             self.config.network,
@@ -150,6 +150,7 @@ class DockerSandboxRunner:
             "-m",
             "pytest",
             "-q",
+            "--junitxml=/output/pytest_results.xml",
             f"/workspace/{artefact.name}",
         ]
 
