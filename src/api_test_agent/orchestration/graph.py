@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 
 from api_test_agent.execution import ExecutionGateway
+from api_test_agent.metrics import ServiceMetricsProvider
 
 from .nodes import make_nodes
 from .routing import route_diagnosis, route_input
@@ -16,6 +18,9 @@ def build_graph(
     checkpointer: BaseCheckpointSaver,
     trace_root: str | Path = "runs",
     execution_gateway: ExecutionGateway | None = None,
+    metrics_provider: ServiceMetricsProvider | None = None,
+    metrics_sample_interval_seconds: float = 1.0,
+    allowed_hosts: Iterable[str] | None = None,
 ):
     """Compile the orchestration graph.
 
@@ -23,7 +28,13 @@ def build_graph(
     functions rather than nodes.
     """
 
-    nodes = make_nodes(trace_root, execution_gateway=execution_gateway)
+    nodes = make_nodes(
+        trace_root,
+        execution_gateway=execution_gateway,
+        metrics_provider=metrics_provider,
+        metrics_sample_interval_seconds=metrics_sample_interval_seconds,
+        allowed_hosts=allowed_hosts,
+    )
 
     builder = StateGraph(RunState)
 

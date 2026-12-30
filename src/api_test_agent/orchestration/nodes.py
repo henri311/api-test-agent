@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from api_test_agent.context import build_test_context
@@ -11,6 +12,11 @@ from api_test_agent.generation import (
     generate_jmx,
     generate_pytest,
     plan_from_contract,
+)
+from api_test_agent.metrics import (
+    ServiceMetricsProvider,
+    ServiceMetricsSampler,
+    build_metrics_snapshot,
 )
 from api_test_agent.models import load_test_context
 from api_test_agent.parsers import load_contract
@@ -105,6 +111,9 @@ def _write_artefacts(
 def make_nodes(
     trace_root: TraceRoot = "runs",
     execution_gateway: ExecutionGateway | None = None,
+    metrics_provider: ServiceMetricsProvider | None = None,
+    metrics_sample_interval_seconds: float = 1.0,
+    allowed_hosts: Iterable[str] | None = None,
 ) -> dict[str, object]:
     """Build the ten node callables bound to a trace directory."""
 
@@ -142,7 +151,17 @@ def make_nodes(
     def build_context(state: RunState) -> RunState:
         contract = _require_contract(state)
         context_file = load_test_context(state.context_path)
-        state.test_context = build_test_context(contract, context_file)
+        if allowed_hosts is None:
+            state.test_context = build_test_context(
+                contract,
+                context_file,
+            )
+        else:
+            state.test_context = build_test_context(
+                contract,
+                context_file,
+                allowed_hosts=allowed_hosts,
+            )
         return state
 
     @traced("plan_tests", trace_root)
@@ -200,42 +219,57 @@ def make_nodes(
             else None
         )
 
-        results = [
-            execution_gateway.run_pytest(
-                run_id=state.run_id,
-                artefact_path=pytest_path,
-                output_dir=output_dir,
-                base_url=base_url,
+        sampler = (
+            ServiceMetricsSampler(
+                metrics_provider,
+                interval_seconds=metrics_sample_interval_seconds,
             )
-        ]
-        if state.test_plan is not None and any(
-            test.category.value == "performance"
-            for test in state.test_plan.tests
-        ):
-            profile = (
-                state.test_context.load_profile
-                if state.test_context is not None
-                else None
-            )
-            planned_duration_seconds = None
-            if profile is not None:
-                if profile.stages:
-                    planned_duration_seconds = sum(
-                        stage.duration_seconds
-                        for stage in profile.stages
-                    )
-                elif profile.duration_seconds is not None:
-                    planned_duration_seconds = profile.duration_seconds
+            if metrics_provider is not None
+            else None
+        )
+        if sampler is not None:
+            sampler.start()
 
-            results.append(
-                execution_gateway.run_jmeter(
+        try:
+            results = [
+                execution_gateway.run_pytest(
                     run_id=state.run_id,
-                    artefact_path=jmx_path,
+                    artefact_path=pytest_path,
                     output_dir=output_dir,
-                    planned_duration_seconds=planned_duration_seconds,
                     base_url=base_url,
                 )
-            )
+            ]
+            if state.test_plan is not None and any(
+                test.category.value == "performance"
+                for test in state.test_plan.tests
+            ):
+                profile = (
+                    state.test_context.load_profile
+                    if state.test_context is not None
+                    else None
+                )
+                planned_duration_seconds = None
+                if profile is not None:
+                    if profile.stages:
+                        planned_duration_seconds = sum(
+                            stage.duration_seconds
+                            for stage in profile.stages
+                        )
+                    elif profile.duration_seconds is not None:
+                        planned_duration_seconds = profile.duration_seconds
+
+                results.append(
+                    execution_gateway.run_jmeter(
+                        run_id=state.run_id,
+                        artefact_path=jmx_path,
+                        output_dir=output_dir,
+                        planned_duration_seconds=planned_duration_seconds,
+                        base_url=base_url,
+                    )
+                )
+        finally:
+            if sampler is not None:
+                state.service_metric_samples = sampler.stop()
 
         state.execution = ExecutionBatch(
             run_id=state.run_id,
@@ -244,8 +278,20 @@ def make_nodes(
         return state
 
     @traced("collect_metrics", trace_root)
-    def collect_metrics(state: RunState):
-        return skipped("Metrics collection arrives in M9")
+    def collect_metrics(state: RunState) -> RunState:
+        if state.execution is None:
+            return skipped(
+                "Metrics collection requires execution results"
+            )
+
+        state.metrics = build_metrics_snapshot(
+            run_id=state.run_id,
+            execution=state.execution,
+            test_plan=state.test_plan,
+            test_context=state.test_context,
+            service_samples=state.service_metric_samples,
+        )
+        return state
 
     @traced("diagnose", trace_root)
     def diagnose(state: RunState):

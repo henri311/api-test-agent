@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from api_test_agent.context import TestContext
 from api_test_agent.execution import ExecutionBatch
+from api_test_agent.metrics import MetricsSnapshot, ServiceSample
 from api_test_agent.models import APIContract, TestPlan
 
 
@@ -68,7 +69,8 @@ class RunState(BaseModel):
     generated_jmx: str | None = None
     artefacts: list[dict] = Field(default_factory=list)
     execution: ExecutionBatch | None = None
-    metrics: dict | None = None
+    service_metric_samples: list[ServiceSample] = Field(default_factory=list)
+    metrics: MetricsSnapshot | None = None
     diagnosis: dict | None = None
     report: str | None = None
 

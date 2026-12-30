@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from api_test_agent.execution import (
     Engine,
@@ -142,6 +143,36 @@ class TestBuildContext:
 
         assert state.trace[-1].status == "failed"
         assert state.test_context is None
+
+    def test_build_context_accepts_runtime_allowed_hosts(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        data = yaml.safe_load(CONTEXT.read_text(encoding="utf-8"))
+        data["run"]["load_profile"] = "stress"
+        data["run"]["base_url"] = "http://node-dev:8080"
+        context_path = tmp_path / "stress_context.yaml"
+        context_path.write_text(
+            yaml.safe_dump(data, sort_keys=False),
+            encoding="utf-8",
+        )
+
+        state = RunState(
+            run_id="run-stress",
+            context_path=str(context_path),
+            spec_path=str(OPENAPI),
+        )
+        nodes = make_nodes(
+            trace_root=tmp_path,
+            allowed_hosts=("node-dev",),
+        )
+
+        nodes["parse_openapi"](state)
+        nodes["build_context"](state)
+
+        assert state.test_context is not None
+        assert state.test_context.load_profile_name == "stress"
+        assert len(state.test_context.load_profile.stages) == 4
 
 
 class TestPlanningAndGeneration:

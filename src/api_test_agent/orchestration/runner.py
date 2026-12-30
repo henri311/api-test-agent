@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from api_test_agent.execution import ExecutionGateway
+from api_test_agent.metrics import ServiceMetricsProvider
 
 from .graph import build_graph
 from .state import RunState
@@ -24,6 +26,9 @@ def run_graph(
     run_root: str | Path = "runs",
     planner: str = "template",
     execution_gateway: ExecutionGateway | None = None,
+    metrics_provider: ServiceMetricsProvider | None = None,
+    metrics_sample_interval_seconds: float = 1.0,
+    allowed_hosts: Iterable[str] | None = None,
 ) -> RunState:
     """Start a run, or resume an existing one with the same ``run_id``.
 
@@ -48,6 +53,11 @@ def run_graph(
             saver,
             trace_root=run_root,
             execution_gateway=execution_gateway,
+            metrics_provider=metrics_provider,
+            metrics_sample_interval_seconds=(
+                metrics_sample_interval_seconds
+            ),
+            allowed_hosts=allowed_hosts,
         )
         config = _config(run_id)
 
