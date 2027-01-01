@@ -21,6 +21,7 @@ from api_test_agent.metrics import (
 from api_test_agent.models import load_test_context
 from api_test_agent.parsers import load_contract
 from api_test_agent.planner import plan_from_agent
+from api_test_agent.reporting import render_report
 
 from .state import RunState
 from .tracing import run_directory, skipped, traced
@@ -300,8 +301,31 @@ def make_nodes(
         )
 
     @traced("build_report", trace_root)
-    def build_report(state: RunState):
-        return skipped("Report generation arrives in M10")
+    def build_report(state: RunState) -> RunState:
+        if state.execution is None and state.metrics is None:
+            return skipped(
+                "No execution or metrics are available for a report"
+            )
+
+        directory = run_directory(state.run_id, trace_root)
+        directory.mkdir(parents=True, exist_ok=True)
+        report_path = directory / "report.md"
+        report_path.write_text(
+            render_report(state),
+            encoding="utf-8",
+        )
+        state.report = str(report_path)
+
+        other = [
+            artefact
+            for artefact in state.artefacts
+            if artefact.get("kind") != "report"
+        ]
+        state.artefacts = [
+            {"kind": "report", "path": str(report_path)},
+            *other,
+        ]
+        return state
 
     return {
         "inspect_input": inspect_input,
