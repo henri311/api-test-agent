@@ -184,6 +184,145 @@ The generated report is written to:
 runs/demo-local-1/report.md
 ```
 
+## Test Context Configuration
+
+The OpenAPI specification describes the API. `test_context.yaml` provides the run-scoped configuration that the specification cannot provide, such as:
+
+- target base URL;
+- selected load profile;
+- authentication settings;
+- load profiles;
+- performance thresholds.
+
+A minimal template is:
+
+```yaml
+run:
+  name: "local-baseline"
+  environment: "local"
+  base_url: "http://api-service:8080"
+  load_profile: "baseline"
+
+auth:
+  type: "none"
+  credentials: {}
+
+load_profiles:
+  baseline:
+    users: 10
+    ramp_up_seconds: 10
+    duration_seconds: 60
+
+  stress:
+    stages:
+      - duration_seconds: 60
+        target_users: 10
+      - duration_seconds: 60
+        target_users: 25
+      - duration_seconds: 60
+        target_users: 50
+
+thresholds:
+  defaults:
+    latency:
+      target_ms: 500
+      percentile: 95
+    max_error_rate_percent: 1
+
+  per_endpoint: {}
+
+  per_profile: {}
+```
+
+### Selecting a Load Profile
+
+`run.load_profile` selects exactly one profile. A profile may contain multiple stages:
+
+```yaml
+load_profile: "stress"
+```
+
+This executes the stages inside the `stress` profile. It does not automatically execute every profile in `load_profiles`.
+
+`baseline` uses flat settings:
+
+```yaml
+baseline:
+  users: 10
+  ramp_up_seconds: 10
+  duration_seconds: 60
+```
+
+`stress` uses stages:
+
+```yaml
+stress:
+  stages:
+    - duration_seconds: 60
+      target_users: 10
+    - duration_seconds: 60
+      target_users: 25
+```
+
+Do not mix `stages` with `users`, `ramp_up_seconds`, or `duration_seconds` in the same profile.
+
+### Target Base URL
+
+Use a base URL that is reachable from the Docker sandbox:
+
+- API container on a shared Docker network:
+  `http://api-service:8080`
+- API running on the host:
+  `http://host.docker.internal:8080`
+
+For staged profiles, the target hostname must be authorized through `allowed_hosts` when running the orchestration graph.
+
+### Authentication
+
+For an unauthenticated API:
+
+```yaml
+auth:
+  type: "none"
+  credentials: {}
+```
+
+For an authenticated API, the credential key must match the OpenAPI security-scheme name:
+
+```yaml
+auth:
+  type: "api_key"
+  credentials:
+    apiKey: "set-this-only-in-a-local-secret-file"
+```
+
+Never commit real credentials to the repository.
+
+### Thresholds
+
+Thresholds can be set globally, per endpoint, or per load profile:
+
+```yaml
+thresholds:
+  defaults:
+    latency:
+      target_ms: 500
+      percentile: 95
+    max_error_rate_percent: 1
+```
+
+`per_endpoint` keys use the OpenAPI `operationId`, for example:
+
+```yaml
+per_endpoint:
+  getResource:
+    latency:
+      target_ms: 300
+      percentile: 90
+```
+
+The configured latency percentile is included in the generated metrics and report alongside the standard p50, p95, and p99 values.
+
 ## LLM Planner
 
 The default runtime planner is deterministic and does not require an API key:
@@ -250,8 +389,4 @@ runs/<run-id>/
 
 - LLM planner validation failures are not yet retried.
 - Authenticated sandbox execution is not yet wired.
-- Runtime-only target URL overrides are not yet propagated into generated artefacts.
-- Multiple named load profiles are not supported in one run. Multiple stages inside one profile are supported.
 - MCP is deferred until an agent requires dynamic tool access.
-- Diagnosis, corrective routing, evaluation, and final report generation are later milestones.
-- The demonstration interface is currently out of scope for the automated workflow.
